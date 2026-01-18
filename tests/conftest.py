@@ -22,9 +22,19 @@ def page(request):
         slow_mo = get_slow_mo()
 
         browser_type = getattr(p, browser_name)
-        browser = browser_type.launch(headless=headless, slow_mo=slow_mo)
+        launch_args = []
+        if browser_name == "chromium":
+            launch_args = ["--start-maximized"]
 
-        context = browser.new_context()
+        browser = browser_type.launch(
+            headless=headless,
+            slow_mo=slow_mo,
+            args=launch_args
+        )
+
+        # ✅ no_viewport=True disables fixed 1280x720 viewport and allows real maximize
+        context = browser.new_context(no_viewport=True)
+
         pg = context.new_page()
 
         yield pg
