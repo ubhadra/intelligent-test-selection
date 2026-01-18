@@ -1,0 +1,42 @@
+[
+  {
+    "nodeid": "tests/ui/test_saucedemo_ui.py::test_01_valid_login_shows_products",
+    "file": "tests/ui/test_saucedemo_ui.py",
+    "test_name": "test_01_valid_login_shows_products",
+    "features": [
+      "payment-ui"
+    ]
+  },
+  {
+    "nodeid": "tests/ui/test_saucedemo_ui.py::test_02_locked_user_login_shows_error",
+    "file": "tests/ui/test_saucedemo_ui.py",
+    "test_name": "test_02_locked_user_login_shows_error",
+    "features": [
+      "payment-ui"
+    ]
+  },
+  {
+    "nodeid": "tests/ui/test_saucedemo_ui.py::test_03_add_to_cart_updates_badge",
+    "file": "tests/ui/test_saucedemo_ui.py",
+    "test_name": "test_03_add_to_cart_updates_badge",
+    "features": [
+      "payment-ui"
+    ]
+  },
+  {
+    "nodeid": "tests/ui/test_saucedemo_ui.py::test_04_checkout_complete_flow",
+    "file": "tests/ui/test_saucedemo_ui.py",
+    "test_name": "test_04_checkout_complete_flow",
+    "features": [
+      "payment-ui"
+    ]
+  },
+  {
+    "nodeid": "tests/ui/test_saucedemo_ui.py::test_05_sort_low_to_high",
+    "file": "tests/ui/test_saucedemo_ui.py",
+    "test_name": "test_05_sort_low_to_high",
+    "features": [
+      "payment-ui"
+    ]
+  }
+]

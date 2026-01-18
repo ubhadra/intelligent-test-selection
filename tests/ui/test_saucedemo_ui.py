@@ -1,4 +1,6 @@
 import pytest
+
+
 from src.core.config import get_base_url, get_standard_user, get_locked_user, get_password
 
 from src.ui.pages.login_page import LoginPage
@@ -6,7 +8,8 @@ from src.ui.pages.inventory_page import InventoryPage
 from src.ui.pages.cart_page import CartPage
 from src.ui.pages.checkout_page import CheckoutPage
 
-
+# ✅ applies to ALL tests in this module
+pytestmark = [pytest.mark.regression, pytest.mark.full_regression]
 
 
 

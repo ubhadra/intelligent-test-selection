@@ -1,0 +1,14 @@
+{
+  "changed_files": [
+    "src/ui/pages/inventory_page.py"
+  ],
+  "impacted_areas": [
+    "cart",
+    "sorting"
+  ],
+  "recommended_pytest_markers": [
+    "cart",
+    "smoke",
+    "sorting"
+  ]
+}
