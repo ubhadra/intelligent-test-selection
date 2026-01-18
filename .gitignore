@@ -205,3 +205,24 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+
+# Virtual env
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Test caches
+.pytest_cache/
+
+# Artifacts (reports/screenshots/db/json)
+artifacts/
+
+# Env file
+.env
+
+# OS
+.DS_Store
+Thumbs.db
