@@ -6,8 +6,8 @@ from pathlib import Path
 
 from src.core.test_registry import (
     build_reverse_dependency_map,
-    tcid_to_nodeid,
     tcid_to_name,
+    test_catalog_dict,
 )
 
 # -----------------------------
@@ -37,51 +37,89 @@ def is_git_repo():
     return "true" in out.strip().lower()
 
 
-def get_tests_diff_function_context():
+def get_tests_diff_unified0():
     """
-    IMPORTANT FIX:
-    - DO NOT use -W (it brings full file + causes TC05 false match)
-    - Use --function-context so each changed hunk tells which function changed
-    - Use --unified=0 so only real changed hunks are present
-    - Check both unstaged + staged
+    BEST FOR DEMO (accurate TC detection):
+    - unified=0 ensures only real changes appear (no extra context)
+    - We parse changed line numbers and map them back to the nearest test function
+    - Includes both staged + unstaged changes
     """
-    unstaged = run(["git", "diff", "--unified=0", "--function-context", "--", "tests"])
-    staged = run(["git", "diff", "--cached", "--unified=0", "--function-context", "--", "tests"])
+    unstaged = run(["git", "diff", "--unified=0", "--", "tests"])
+    staged = run(["git", "diff", "--cached", "--unified=0", "--", "tests"])
     return (unstaged + "\n" + staged).strip()
 
 
-def extract_changed_tc_ids_from_function_hunks(diff_text: str):
+def find_tc_for_line(file_path: str, line_no: int):
     """
-    Detect ONLY the TC IDs that actually changed.
-    We parse '@@ ... @@ <function signature>' lines.
+    Given a file + line number, detect which TC function contains the change.
+    We scan upward to find nearest:
+      def test_TC06_...
+    """
+    try:
+        p = Path(file_path)
+        if not p.exists():
+            return None
 
-    This avoids false positives like TC05 appearing just because it's present
-    in the same file.
+        lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
+        # clamp line_no
+        line_no = max(1, min(line_no, len(lines)))
+
+        # scan upwards
+        pattern = re.compile(r"def\s+test_(TC\d{2})_")
+        for i in range(line_no - 1, -1, -1):
+            m = pattern.search(lines[i])
+            if m:
+                return m.group(1)
+        return None
+    except Exception:
+        return None
+
+
+def extract_changed_tc_ids(diff_text: str):
+    """
+    ACCURATE METHOD:
+    - Parse @@ hunk headers
+    - Use NEW line range start (+x,y) to locate which function changed
+    - Map to TC via file scan
     """
     changed = set()
+    current_file = None
+
+    # Example hunk:
+    # @@ -120,1 +120,1 @@
+    hunk_re = re.compile(r"@@\s+\-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@")
 
     for line in diff_text.splitlines():
-        # Example hunk header:
-        # @@ -12,0 +13,2 @@ def test_TC06_Payments_CreatePaymentInitiation(backend, token):
-        if line.startswith("@@"):
-            # Everything after the second @@ is function context
-            parts = line.split("@@")
-            if len(parts) >= 3:
-                ctx = parts[-1].strip()
+        line = line.rstrip()
 
-                # Try to find TCxx from function name
-                m = re.search(r"(TC\d{2})", ctx)
-                if m:
-                    changed.add(m.group(1))
+        if line.startswith("+++ b/"):
+            # new file path
+            current_file = line.replace("+++ b/", "").strip()
+            continue
+
+        if line.startswith("diff --git"):
+            current_file = None
+            continue
+
+        if line.startswith("@@") and current_file:
+            m = hunk_re.search(line)
+            if not m:
+                continue
+
+            new_start = int(m.group(3))
+            new_len = int(m.group(4) or "1")
+
+            # if deletion-only hunk, new_len can be 0, use line just above
+            line_to_check = new_start if new_len > 0 else max(new_start - 1, 1)
+
+            tc = find_tc_for_line(current_file, line_to_check)
+            if tc:
+                changed.add(tc)
 
     return sorted(changed)
 
 
 def expand_impacted_tests(changed_tc_ids):
-    """
-    Dependency fanout using reverse dependency map.
-    If TC06 changes -> include all tests that depend on TC06.
-    """
     dependents = build_reverse_dependency_map()
     impacted = set(changed_tc_ids)
     queue = list(changed_tc_ids)
@@ -96,13 +134,13 @@ def expand_impacted_tests(changed_tc_ids):
     return sorted(impacted)
 
 
-def build_nodeids(tc_ids):
-    nodeids = []
-    for tc in tc_ids:
-        nid = tcid_to_nodeid(tc)
-        if nid:
-            nodeids.append(nid)
-    return nodeids
+def build_nodeids_from_catalog(tc_ids):
+    """
+    Build nodeids from test_catalog_dict(), guaranteed mapping.
+    """
+    catalog = test_catalog_dict()
+    mapping = {t["tc_id"]: t["nodeid"] for t in catalog if t.get("tc_id") and t.get("nodeid")}
+    return [mapping[tc] for tc in tc_ids if tc in mapping]
 
 
 def write_empty_plan(reason: str):
@@ -125,38 +163,36 @@ def main():
         print("Not a git repo")
         return 0
 
-    diff_text = get_tests_diff_function_context()
+    diff_text = get_tests_diff_unified0()
 
     if not diff_text.strip():
         write_empty_plan("No changes detected inside tests/ folder.")
         print("No test changes detected")
         return 0
 
-    changed = extract_changed_tc_ids_from_function_hunks(diff_text)
+    changed = extract_changed_tc_ids(diff_text)
 
-    # If diff exists but function context didn't detect TCxx
     if not changed:
         write_empty_plan(
-            "Tests changed but no TCxx detected in function-context hunks. "
-            "Make a change inside a test_TCxx function and save."
+            "Tests changed but TCxx was not detected. Make change inside a test_TCxx function and save."
         )
         print("Tests changed but no TC IDs detected")
         return 0
 
     impacted = expand_impacted_tests(changed)
 
-    # POC: run all impacted (safe enterprise)
+    # POC selection: all impacted (safe)
     selected = impacted
 
     payload = {
-        "engine": "rule_based_function_context",
+        "engine": "rule_based_line_mapping",
         "risk": "medium" if len(selected) > 1 else "low",
-        "reason": "Selected impacted tests based on dependency fanout from changed TC functions.",
+        "reason": "Selected impacted tests based on dependency fanout from changed test functions.",
         "changed_tc_ids": changed,
         "impacted_tc_ids": impacted,
         "selected_tc_ids": selected,
         "selected_test_names": [tcid_to_name(t) for t in selected],
-        "selected_nodeids": build_nodeids(selected),
+        "selected_nodeids": build_nodeids_from_catalog(selected),
     }
 
     OUT_PATH.write_text(json.dumps(payload, indent=2), encoding="utf-8")

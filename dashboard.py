@@ -13,7 +13,6 @@ from src.core.test_registry import test_catalog_dict, TESTS, tcid_to_name
 ART = Path("artifacts")
 ART.mkdir(exist_ok=True)
 
-RESULTS_PATH = ART / "last_run_results.json"
 LLM_PLAN_PATH = ART / "selected_tests_plan.json"
 
 st.set_page_config(page_title="Banking QA Dashboard", page_icon="🏦", layout="wide")
@@ -33,25 +32,20 @@ def run_cmd(cmd):
     env["PYTHONPATH"] = str(Path.cwd())
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
-
     p = subprocess.run(cmd, capture_output=True, text=True, env=env)
     return p.returncode, (p.stdout or "") + "\n" + (p.stderr or "")
 
 
 def get_test_git_diff_exists():
     """
-    Checks test changes (unstaged + staged)
-    Using function-context diff mode.
+    Check staged + unstaged test changes.
     """
-    rc1, out1 = run_cmd(["git", "diff", "--unified=0", "--function-context", "--", "tests"])
-    rc2, out2 = run_cmd(["git", "diff", "--cached", "--unified=0", "--function-context", "--", "tests"])
+    rc1, out1 = run_cmd(["git", "diff", "--unified=0", "--", "tests"])
+    rc2, out2 = run_cmd(["git", "diff", "--cached", "--unified=0", "--", "tests"])
     combined = (out1 or "") + "\n" + (out2 or "")
     return bool(combined.strip())
 
 
-# ---------------------------
-# Graphviz Dependency Graph
-# ---------------------------
 def build_dependency_dot(tc_ids_changed, tc_ids_impacted, tc_ids_selected):
     dep_map = {t.tc_id: t.depends_on for t in TESTS}
 
@@ -59,7 +53,7 @@ def build_dependency_dot(tc_ids_changed, tc_ids_impacted, tc_ids_selected):
     if not nodes:
         return None
 
-    # add upstream deps for better readability
+    # include upstream deps to show chain
     queue = list(nodes)
     while queue:
         tc = queue.pop(0)
@@ -97,16 +91,21 @@ def build_dependency_dot(tc_ids_changed, tc_ids_impacted, tc_ids_selected):
 
 
 # ---------------------------
-# LIVE pytest runner
+# LIVE Pytest Runner (Clean Output Only)
 # ---------------------------
-def run_pytest_live(cmd_list):
+def run_pytest_live_clean(cmd_list, title="Live Execution"):
     """
-    Streams output LIVE to UI (client-ready demo).
+    Runs pytest live but ONLY shows useful lines:
+    - test_name PASSED/FAILED/SKIPPED
     """
     env = os.environ.copy()
     env["PYTHONPATH"] = str(Path.cwd())
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
+
+    st.markdown(f"### ⚡ {title}")
+    live_box = st.empty()
+    summary_box = st.empty()
 
     process = subprocess.Popen(
         cmd_list,
@@ -118,24 +117,52 @@ def run_pytest_live(cmd_list):
         env=env,
     )
 
-    live_box = st.empty()
     logs = []
+    clean_lines = []
+
+    passed = failed = skipped = 0
 
     while True:
         line = process.stdout.readline()
         if not line and process.poll() is not None:
             break
 
-        if line:
-            logs.append(line.rstrip())
-            live_box.code("\n".join(logs[-40:]), language="text")
+        if not line:
+            continue
+
+        raw = line.rstrip()
+        logs.append(raw)
+
+        # ✅ Clean filter: only show test result lines
+        # Usually: tests/...::test_... PASSED
+        if ("PASSED" in raw or "FAILED" in raw or "SKIPPED" in raw) and "::" in raw:
+            clean_lines.append(raw)
+
+            if "PASSED" in raw:
+                passed += 1
+            elif "FAILED" in raw:
+                failed += 1
+            elif "SKIPPED" in raw:
+                skipped += 1
+
+            live_box.code("\n".join(clean_lines[-20:]), language="text")
+            summary_box.info(f"✅ PASSED: {passed}   ❌ FAILED: {failed}   ⏭️ SKIPPED: {skipped}")
 
     rc = process.wait()
-    return rc, "\n".join(logs)
+
+    if rc == 0:
+        st.success("Execution Completed Successfully ✅")
+    else:
+        st.error("Execution Completed With Failures ❌")
+
+    with st.expander("Full Raw Logs (Optional)", expanded=False):
+        st.code("\n".join(logs), language="text")
+
+    return rc
 
 
 # ---------------------------
-# Header
+# HEADER
 # ---------------------------
 st.title("🏦 Banking QA Automation Dashboard")
 st.caption("POC | Developed by Upahar Bhadra")
@@ -155,10 +182,10 @@ tab1, tab2 = st.tabs(["✅ Test Execution", "🤖 LLM Impact (Test Changes Only)
 
 
 # ============================================================
-# TAB 1 : Execute Smoke / Regression / Full Regression LIVE
+# TAB 1: Run Smoke/Regression/Full LIVE (client-friendly)
 # ============================================================
 with tab1:
-    st.subheader("✅ Execute Suites LIVE (Client Demo Mode)")
+    st.subheader("✅ Execute Smoke / Regression / Full Regression (LIVE)")
 
     catalog = pd.DataFrame(test_catalog_dict())
     catalog["test_name"] = catalog["tc_id"] + "_" + catalog["service"] + "_" + catalog["functionality"]
@@ -179,79 +206,52 @@ with tab1:
 
     suite_tests = catalog[catalog["markers"].apply(lambda m: suite in m)][["test_name", "service"]]
 
-    st.markdown(f"### 🎯 Tests that will run in **{suite.upper()}**")
+    st.markdown(f"### 🎯 Tests in **{suite.upper()}**")
     st.dataframe(suite_tests, use_container_width=True, height=220)
 
     if st.button(f"🚀 Run {suite.upper()} LIVE", use_container_width=True):
-        st.info("Executing suite LIVE... (output will stream below)")
-        cmd = [sys.executable, "-m", "pytest", "-v", "-s", "-m", suite]
-
-        rc, logs = run_pytest_live(cmd)
-
-        if rc == 0:
-            st.success("Suite Completed Successfully")
-        else:
-            st.error("Suite Failed")
-
-        with st.expander("Full Logs", expanded=False):
-            st.code(logs, language="text")
-
-    st.markdown("---")
-    st.markdown("### 📊 Last Execution Summary (Optional)")
-
-    results = load_json(RESULTS_PATH)
-    if results:
-        df = pd.DataFrame(results)
-        df["test_name"] = df["nodeid"].apply(lambda x: x.split("::")[-1])
-        st.dataframe(
-            df[["test_name", "outcome", "duration_sec", "failure_snapshot"]],
-            use_container_width=True,
-            height=260,
-        )
-    else:
-        st.info("No summary file found yet (this is optional for demo).")
+        # ✅ clean command (no -v spam)
+        cmd = [sys.executable, "-m", "pytest", "-q", "-m", suite, "--disable-warnings", "--tb=short"]
+        run_pytest_live_clean(cmd, title=f"{suite.upper()} Suite Execution")
 
 
 # ============================================================
-# TAB 2 : Impact Planner + Run Impacted tests LIVE
+# TAB 2: Generate Impact Plan + Run impacted LIVE
 # ============================================================
 with tab2:
-    st.subheader("🤖 Impact Planner (Only triggers when TEST changes happen)")
+    st.subheader("🤖 Impact Planner (Triggers ONLY on Test Changes)")
 
     has_test_changes = get_test_git_diff_exists()
-    st.info(f"Test Changes Detected in Git: {'YES' if has_test_changes else 'NO'}")
+    st.info(f"Test Changes Detected in Git: {'YES ✅' if has_test_changes else 'NO ❌'}")
 
     colA, colB, colC = st.columns([1, 1, 1])
 
     with colA:
         if st.button("✅ Generate Impact Plan", use_container_width=True):
             rc, out = run_cmd([sys.executable, "scripts/llm_tests_change_selector.py"])
-
             if rc == 0:
-                st.success("Impact Plan Generated")
+                st.success("Impact Plan Generated ✅")
             else:
-                st.error("Impact plan failed")
-
+                st.error("Impact Plan Failed ❌")
             with st.expander("Impact Planner Logs", expanded=False):
                 st.code(out, language="text")
-
             st.rerun()
 
     with colB:
-        if st.button("🧹 Clear Plan", use_container_width=True):
+        if st.button("🧹 Clear Impact Plan", use_container_width=True):
             if LLM_PLAN_PATH.exists():
                 LLM_PLAN_PATH.unlink()
-            st.success("Plan cleared")
+            st.success("Plan cleared ✅")
             st.rerun()
 
     with colC:
-        st.metric("Plan Ready", "YES" if LLM_PLAN_PATH.exists() else "NO")
+        st.metric("Plan Ready", "✅" if LLM_PLAN_PATH.exists() else "❌")
 
     st.markdown("---")
 
-    # If no changes -> do not show stale old plan
+    # ✅ No changes = don't show old plan
     if not has_test_changes:
-        st.warning("No test changes detected. Make a change in any TC and save, then generate plan.")
+        st.warning("No test changes detected. Modify TC06 and save → then click Generate Impact Plan.")
         st.stop()
 
     plan = load_json(LLM_PLAN_PATH)
@@ -266,13 +266,13 @@ with tab2:
     m2.metric("Risk", str(plan.get("risk", "low")).upper())
     m3.metric("Selected Tests", str(len(plan.get("selected_tc_ids", []))))
 
-    st.markdown("#### Changed Test Cases")
+    st.markdown("#### ✅ Changed Test Cases")
     st.code("\n".join(plan.get("changed_tc_ids", [])) or "(none)", language="text")
 
-    st.markdown("#### Impacted Test Cases")
+    st.markdown("#### 🔁 Impacted Test Cases")
     st.code("\n".join(plan.get("impacted_tc_ids", [])) or "(none)", language="text")
 
-    st.markdown("#### Selected Tests to Run")
+    st.markdown("#### 🎯 Selected Tests to Run")
     st.code("\n".join(plan.get("selected_test_names", [])) or "(none)", language="text")
 
     st.markdown("---")
@@ -287,29 +287,24 @@ with tab2:
     if dot:
         st.graphviz_chart(dot)
     else:
-        st.warning("Graph is empty. No impacted tests selected.")
+        st.warning("Graph is empty. No selected tests available.")
 
     with st.expander("Show DOT Debug", expanded=False):
         st.code(dot or "(empty)", language="dot")
 
     st.markdown("---")
 
-    if st.button("🚀 Run Selected Impacted Tests LIVE", use_container_width=True):
-        nodeids = plan.get("selected_nodeids", [])
+    if st.button("🚀 Run Impacted TCs (Runs FULL REGRESSION Suite)", use_container_width=True):
+        st.info("Impact detected ✅ Running FULL REGRESSION suite for client demo...")
 
-        if not nodeids:
-            st.error("No nodeids selected. Generate plan again.")
-            st.json(plan)
-        else:
-            st.info("Executing selected impacted tests LIVE...")
+        # Run ALL regression tests (not only nodeids)
+        cmd = [
+            sys.executable, "-m", "pytest",
+            "-q",
+            "-m", "regression",
+            "--disable-warnings",
+            "--tb=short"
+        ]
 
-            cmd = [sys.executable, "-m", "pytest", "-v", "-s"] + nodeids
-            rc, logs = run_pytest_live(cmd)
+        run_pytest_live_clean(cmd, title="REGRESSION Suite Execution (Auto Triggered)")
 
-            if rc == 0:
-                st.success("Impacted tests executed successfully")
-            else:
-                st.error("Impacted test execution failed")
-
-            with st.expander("Full Execution Logs", expanded=False):
-                st.code(logs, language="text")
