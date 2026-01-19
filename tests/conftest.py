@@ -57,3 +57,67 @@ def pytest_runtest_makereport(item, call):
     outcome = yield
     rep = outcome.get_result()
     setattr(item, "rep_" + rep.when, rep)
+
+# cycle-change (framework): 2026-01-18 07:40:13
+
+
+
+import json
+from pathlib import Path
+from datetime import datetime
+
+ART = Path("artifacts")
+FAIL_DIR = ART / "failures"
+ART.mkdir(exist_ok=True)
+FAIL_DIR.mkdir(exist_ok=True)
+
+RESULT_FILE = ART / "last_run_results.json"
+
+_SESSION_RESULTS = []
+
+
+def pytest_sessionstart(session):
+    global _SESSION_RESULTS
+    _SESSION_RESULTS = []
+
+
+def pytest_runtest_logreport(report):
+    """
+    Captures only the call phase result (actual test execution).
+    """
+    if report.when != "call":
+        return
+
+    nodeid = report.nodeid
+    outcome = report.outcome  # passed/failed/skipped
+    duration = round(report.duration, 3)
+
+    err = ""
+    snapshot_path = ""
+
+    if outcome == "failed":
+        # Write failure snapshot (text file)
+        snapshot_path = str(FAIL_DIR / f"{safe_filename(nodeid)}.txt")
+        err = getattr(report, "longreprtext", "") or str(report.longrepr)
+
+        Path(snapshot_path).write_text(err, encoding="utf-8")
+
+        # keep short message in dashboard
+        err = err[:500] + "..." if len(err) > 500 else err
+
+    _SESSION_RESULTS.append({
+        "nodeid": nodeid,
+        "outcome": outcome,
+        "duration_sec": duration,
+        "error": err,
+        "failure_snapshot": snapshot_path,
+        "executed_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    })
+
+
+def pytest_sessionfinish(session, exitstatus):
+    RESULT_FILE.write_text(json.dumps(_SESSION_RESULTS, indent=2), encoding="utf-8")
+
+
+def safe_filename(nodeid: str) -> str:
+    return nodeid.replace("/", "_").replace("\\", "_").replace("::", "__").replace(" ", "_")

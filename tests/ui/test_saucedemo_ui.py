@@ -16,7 +16,6 @@ pytestmark = [pytest.mark.regression, pytest.mark.full_regression]
 
 
 @pytest.mark.smoke
-@pytest.mark.regression
 @pytest.mark.login
 # ✅ TEST CASE 1: Valid Login
 def test_01_valid_login_shows_products(page):
@@ -28,8 +27,6 @@ def test_01_valid_login_shows_products(page):
     inventory.assert_on_inventory()
 
 
-
-@pytest.mark.regression
 @pytest.mark.login
 # ✅ TEST CASE 2: Locked User Login Negative Case
 def test_02_locked_user_login_shows_error(page):
@@ -40,7 +37,6 @@ def test_02_locked_user_login_shows_error(page):
     # Verify error appears
     assert login.error_box.is_visible()
 
-@pytest.mark.regression
 @pytest.mark.cart
 # ✅ TEST CASE 3: Add to Cart
 def test_03_add_to_cart_updates_badge(page):
@@ -57,7 +53,6 @@ def test_03_add_to_cart_updates_badge(page):
 
 
 @pytest.mark.smoke
-@pytest.mark.regression
 @pytest.mark.checkout
 # ✅ TEST CASE 4: Full Checkout End-to-End
 def test_04_checkout_complete_flow(page):
@@ -81,7 +76,6 @@ def test_04_checkout_complete_flow(page):
     checkout.finish_checkout()
     checkout.assert_order_complete()
 
-@pytest.mark.regression
 @pytest.mark.sorting
 # ✅ TEST CASE 5: Sort Price Low to High
 def test_05_sort_low_to_high(page):

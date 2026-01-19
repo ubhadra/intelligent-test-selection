@@ -2,6 +2,7 @@ import time
 from playwright.sync_api import Page, expect
 
 
+# cycle change: inventory sorting updated
 
 class InventoryPage:
     def __init__(self, page: Page):
@@ -77,3 +78,7 @@ class InventoryPage:
         prices_text = price_elements.all_text_contents()
         prices = [float(p.replace("$", "").strip()) for p in prices_text]
         return prices
+
+# cycle-change (inventory): 2026-01-18 07:39:53
+
+# cycle-change (inventory): 2026-01-18 07:40:21
