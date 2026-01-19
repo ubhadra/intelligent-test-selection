@@ -294,8 +294,8 @@ with tab2:
 
     st.markdown("---")
 
-    if st.button("🚀 Run Impacted TCs (Runs FULL REGRESSION Suite)", use_container_width=True):
-        st.info("Impact detected ✅ Running FULL REGRESSION suite for client demo...")
+    if st.button("🚀 Run Impacted TCs ", use_container_width=True):
+        st.info("Impact detected ✅ Running Impacted Test Cases")
 
         # Run ALL regression tests (not only nodeids)
         cmd = [
