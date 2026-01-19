@@ -65,7 +65,7 @@ def test_TC05_Shared_AuditTrailWrite(backend, token):
 # TC06 CHANGE: Payment initiation validation updated in this sprints
 def test_TC06_Payments_CreatePaymentInitiation(backend, token):
     backend.sync_customer_profile(token, "CUST_001")
-    pid = backend.create_payment(token, "CUST_001", 3200)
+    pid = backend.create_payment(token, "CUST_001", 7000)
     assert pid.startswith("pay_")
     assert backend.payments[pid]["status"] == "CREATED"
 

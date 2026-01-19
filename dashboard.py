@@ -226,14 +226,44 @@ with tab2:
 
         st.markdown("---")
 
-        if st.button("🚀 Run Selected Impacted Tests", use_container_width=True):
-            rc, out = run_cmd([sys.executable, "scripts/run_selected_tests.py"])
-            if rc == 0:
-                st.success("Selected impacted tests executed successfully ✅")
+
+
+
+
+    if st.button("🚀 Run Selected Impacted Tests", use_container_width=True):
+        plan = load_json(LLM_PLAN_PATH)
+
+        if not plan:
+            st.error("No plan found. Generate Impact Plan first.")
+        else:
+            nodeids = plan.get("selected_nodeids", [])
+
+            if not nodeids:
+                st.error("Plan has NO nodeids selected. Please click Generate Impact Plan again.")
+                with st.expander("Debug: Show plan JSON"):
+                    st.json(plan)
             else:
-                st.error("Selected impacted tests execution failed ❌")
+                st.info(f"Executing {len(nodeids)} impacted tests...")
+                with st.spinner("Running impacted tests..."):
+                    rc, out = run_cmd([sys.executable, "-m", "pytest", "-v", "-s"] + nodeids)
 
-            with st.expander("Selected Test Execution Logs", expanded=False):
-                st.code(out, language="text")
+                if rc == 0:
+                    st.success("✅ Impacted tests executed successfully")
+                else:
+                    st.error("❌ Impacted tests execution failed")
 
-            st.rerun()
+                with st.expander("Execution Logs", expanded=True):
+                    st.code(out, language="text")
+
+                # ✅ Refresh results section automatically (NO rerun needed)
+                results = load_json(RESULTS_PATH)
+                if results:
+                    st.markdown("### 📊 Updated Execution Results")
+                    res_df = pd.DataFrame(results)
+                    res_df["test_name"] = res_df["nodeid"].apply(lambda x: x.split("::")[-1])
+                    st.dataframe(
+                        res_df[["test_name", "outcome", "duration_sec", "failure_snapshot"]],
+                        use_container_width=True,
+                        height=260
+                    )
+
