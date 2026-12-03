@@ -226,12 +226,3 @@ artifacts/
 # OS
 .DS_Store
 Thumbs.db
-
-
-cat > .gitignore << 'EOF'
-.venv/
-artifacts/
-__pycache__/
-.pytest_cache/
-.env
-EOF
